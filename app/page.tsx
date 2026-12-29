@@ -1,8 +1,34 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 
-const RACKS = ['RAK-01','RAK-02','RAK-03'];
+const TOTAL_RACKS = 10;
+const RACK_LIST = Array.from(
+  { length: TOTAL_RACKS },
+  (_, i) => `RAK-${String(i + 1).padStart(2, '0')}`
+);
+const CONFIGURED_RACKS = new Set(['RAK-01']);
 const WELCOME_TEXT = 'Selamat datang di Smart Shoes, silakan masukkan sepatu ke dalam rak.';
+
+function ShoeIcon() {
+  return (
+    <svg
+      width="42"
+      height="24"
+      viewBox="0 0 48 28"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <path
+        d="M4 19.5C4 16.5 5.6 12.2 8.2 9.5C9.3 8.4 10.9 8.7 11.7 9.9C13.6 12.7 17.5 14 21.5 12.5L24.2 11.5C25.3 11.1 26.5 11.5 27.2 12.4C29.3 15 32.8 16.2 38.5 16.5C42 16.7 44 18.2 44 20.5V22.5C44 23.3 43.3 24 42.5 24H6C4.9 24 4 23.1 4 22V19.5Z"
+        fill="currentColor"
+        fillOpacity="0.92"
+      />
+      <rect x="4" y="21.5" width="40" height="2.5" rx="1.2" fill="rgba(0,0,0,0.22)" />
+      <path d="M18 13.3L20.5 15.8M21.5 12.2L23.8 14.7" stroke="rgba(0,0,0,0.25)" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 function pickIndonesianVoice(): SpeechSynthesisVoice | null {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
@@ -135,8 +161,58 @@ export default function Home() {
   const s=data?.status || {};
   return <main className="shell">
     <header><div><div className="eyebrow">SMART SHOE DRYER & STERILIZER</div><h1>Smart Shoe Care 👟</h1><p>Monitoring, pengeringan, dan pengaturan perangkat IoT.</p></div><span className={s.online?'pill online':'pill offline'}>{s.online?'ESP32 ONLINE':'ESP32 OFFLINE'}</span></header>
-    <section className="toolbar"><label>Pilih rak<select value={rack} onChange={e=>setRack(e.target.value)}>{RACKS.map(x=><option key={x}>{x}</option>)}</select></label><span>{message}</span><div className="toolbar-actions"><button type="button" data-welcome-btn="true" className="secondary" onClick={()=>speakWelcome(true)}>{voiceState === 'playing' ? '🔊 Memutar...' : voiceState === 'blocked' ? '🔊 Putar Sambutan' : '🔊 Ulangi Suara'}</button><button type="button" onClick={refresh}>Perbarui</button></div></section>
+    <section className="toolbar"><label>Pilih rak<select value={rack} onChange={e=>setRack(e.target.value)}>{RACK_LIST.map(x=>{const isCfg=CONFIGURED_RACKS.has(x);return <option key={x} value={x} disabled={!isCfg}>{isCfg?`${x} (ESP32)`:`${x} (Belum aktif)`}</option>;})}</select></label><span>{message}</span><div className="toolbar-actions"><button type="button" data-welcome-btn="true" className="secondary" onClick={()=>speakWelcome(true)}>{voiceState === 'playing' ? '🔊 Memutar...' : voiceState === 'blocked' ? '🔊 Putar Sambutan' : '🔊 Ulangi Suara'}</button><button type="button" onClick={refresh}>Perbarui</button></div></section>
     {voiceState === 'blocked' && <div className="voice-banner" data-welcome-btn="true" onClick={()=>speakWelcome(true)}><span>🔊 Browser memblokir suara otomatis. Ketuk di mana saja atau klik tombol ini untuk memutar sambutan.</span><button type="button" data-welcome-btn="true">Putar</button></div>}
+    <section className="panel rack-cabinet-panel">
+      <div className="rack-cabinet-head">
+        <div>
+          <h2>Visual 10 Rak Smart Shoe Care</h2>
+          <p>Tampilan lemari 10 loker (RAK-01 sampai RAK-10). Saat ini hanya RAK-01 yang terhubung ke ESP32.</p>
+        </div>
+        <div className="rack-legend">
+          <span className="legend-item"><span className="legend-dot available" />ESP32 Online</span>
+          <span className="legend-item"><span className="legend-dot offline-cfg" />Terpasang / Offline</span>
+          <span className="legend-item"><span className="legend-dot unavailable" />Belum Aktif</span>
+        </div>
+      </div>
+      <div className="rack-cabinet-frame">
+        <div className="rack-cabinet-label">SMART SHOE CARE · 10 LOCKER CABINET</div>
+        <div className="rack-cabinet-grid">
+          {RACK_LIST.map(id => {
+            const isConfigured = CONFIGURED_RACKS.has(id);
+            const isSelected = rack === id;
+            const isOnline = isConfigured && isSelected && Boolean(s.online);
+            const slotClass = ['rack-slot', isOnline ? 'available' : isConfigured ? 'configured-offline' : 'unavailable', isSelected ? 'selected' : ''].filter(Boolean).join(' ');
+            return (
+              <button
+                key={id}
+                type="button"
+                className={slotClass}
+                disabled={!isConfigured}
+                aria-pressed={isSelected}
+                onClick={() => {
+                  setRack(id);
+                  if (!welcomePlayedRef.current) speakWelcome(false);
+                }}
+              >
+                <span className="rack-slot-top">
+                  <span className="rack-name">{id}</span>
+                  <span className={isOnline ? 'rack-led on' : 'rack-led'} />
+                </span>
+                <span className="rack-slot-art"><ShoeIcon /></span>
+                <span className="rack-status">{isOnline ? '● ONLINE' : isConfigured ? '● ESP32 OFFLINE' : '● BELUM AKTIF'}</span>
+                <span className="rack-hint">{isOnline ? `${s.temperature ?? '--'}°C · ${s.humidity ?? '--'}%` : isConfigured ? 'Periksa koneksi ESP32' : 'Belum terhubung'}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <p className="rack-cabinet-note">
+        {s.online
+          ? '1 dari 10 rak aktif (RAK-01 online). RAK-02 sampai RAK-10 belum terhubung ke perangkat ESP32.'
+          : '10 rak ditampilkan. RAK-01 sedang offline; RAK-02 sampai RAK-10 belum terhubung ke perangkat ESP32.'}
+      </p>
+    </section>
     <section className="metrics">
       <article><small>💧 Kelembapan</small><strong>{s.humidity ?? '--'}%</strong><small>Sensor DHT22</small></article>
       <article><small>🌡️ Suhu</small><strong>{s.temperature ?? '--'}°C</strong><small>Suhu dalam box</small></article>
