@@ -2,13 +2,108 @@
 import { useEffect, useRef, useState } from 'react';
 
 const RACKS = ['RAK-01','RAK-02','RAK-03'];
+const WELCOME_TEXT = 'Selamat datang di Smart Shoes, silakan masukkan sepatu ke dalam rak.';
+
+function pickIndonesianVoice(): SpeechSynthesisVoice | null {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+  const voices = window.speechSynthesis.getVoices();
+  return (
+    voices.find(v => v.lang.toLowerCase() === 'id-id' && /google|microsoft|natural|gadis|ardi/i.test(v.name)) ||
+    voices.find(v => v.lang.toLowerCase() === 'id-id') ||
+    voices.find(v => v.lang.toLowerCase().startsWith('id')) ||
+    null
+  );
+}
+
 export default function Home() {
   const [rack,setRack] = useState('RAK-01');
   const [data,setData] = useState<any>(null);
   const [token,setToken] = useState('');
   const [message,setMessage] = useState('Menghubungkan ke Smart Shoe Care...');
   const [busy,setBusy] = useState(false);
+  const [voiceState,setVoiceState] = useState<'idle'|'playing'|'blocked'|'played'>('idle');
   const refreshingRef = useRef(false);
+  const welcomePlayedRef = useRef(false);
+
+  function speakWelcome(force = false) {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (!force && welcomePlayedRef.current) return;
+
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(WELCOME_TEXT);
+      const voice = pickIndonesianVoice();
+      if (voice) utterance.voice = voice;
+      utterance.lang = 'id-ID';
+      utterance.rate = 0.96;
+      utterance.pitch = 1;
+      utterance.volume = 1;
+
+      utterance.onstart = () => {
+        welcomePlayedRef.current = true;
+        setVoiceState('playing');
+      };
+      utterance.onend = () => {
+        welcomePlayedRef.current = true;
+        setVoiceState('played');
+      };
+      utterance.onerror = () => {
+        if (!welcomePlayedRef.current) {
+          setVoiceState('blocked');
+        }
+      };
+
+      window.speechSynthesis.speak(utterance);
+
+      // Detect Chrome/Safari silently blocking autoplay without throwing error.
+      setTimeout(() => {
+        if (!welcomePlayedRef.current && !window.speechSynthesis.speaking) {
+          setVoiceState('blocked');
+        }
+      }, 600);
+    } catch {
+      setVoiceState('blocked');
+    }
+  }
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+
+    const tryAutoPlay = () => {
+      if (!welcomePlayedRef.current) speakWelcome(false);
+    };
+
+    const handleVoicesChanged = () => {
+      if (!welcomePlayedRef.current && !window.speechSynthesis.speaking) {
+        tryAutoPlay();
+      }
+    };
+
+    const handleFirstInteraction = (e: Event) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-welcome-btn="true"]')) return;
+      if (!welcomePlayedRef.current) {
+        speakWelcome(false);
+      } else {
+        window.removeEventListener('pointerdown', handleFirstInteraction);
+        window.removeEventListener('keydown', handleFirstInteraction);
+      }
+    };
+
+    // Attempt immediately on open, and retry once voices finish loading.
+    const initialTimer = setTimeout(tryAutoPlay, 300);
+    window.speechSynthesis.addEventListener('voiceschanged', handleVoicesChanged);
+    window.addEventListener('pointerdown', handleFirstInteraction, { passive: true });
+    window.addEventListener('keydown', handleFirstInteraction, { passive: true });
+
+    return () => {
+      clearTimeout(initialTimer);
+      window.speechSynthesis.removeEventListener('voiceschanged', handleVoicesChanged);
+      window.removeEventListener('pointerdown', handleFirstInteraction);
+      window.removeEventListener('keydown', handleFirstInteraction);
+      window.speechSynthesis.cancel();
+    };
+  }, []);
 
   async function refresh() {
     if (refreshingRef.current) return;
@@ -40,7 +135,8 @@ export default function Home() {
   const s=data?.status || {};
   return <main className="shell">
     <header><div><div className="eyebrow">SMART SHOE DRYER & STERILIZER</div><h1>Smart Shoe Care 👟</h1><p>Monitoring, pengeringan, dan pengaturan perangkat IoT.</p></div><span className={s.online?'pill online':'pill offline'}>{s.online?'ESP32 ONLINE':'ESP32 OFFLINE'}</span></header>
-    <section className="toolbar"><label>Pilih rak<select value={rack} onChange={e=>setRack(e.target.value)}>{RACKS.map(x=><option key={x}>{x}</option>)}</select></label><span>{message}</span><button onClick={refresh}>Perbarui</button></section>
+    <section className="toolbar"><label>Pilih rak<select value={rack} onChange={e=>setRack(e.target.value)}>{RACKS.map(x=><option key={x}>{x}</option>)}</select></label><span>{message}</span><div className="toolbar-actions"><button type="button" data-welcome-btn="true" className="secondary" onClick={()=>speakWelcome(true)}>{voiceState === 'playing' ? '🔊 Memutar...' : voiceState === 'blocked' ? '🔊 Putar Sambutan' : '🔊 Ulangi Suara'}</button><button type="button" onClick={refresh}>Perbarui</button></div></section>
+    {voiceState === 'blocked' && <div className="voice-banner" data-welcome-btn="true" onClick={()=>speakWelcome(true)}><span>🔊 Browser memblokir suara otomatis. Ketuk di mana saja atau klik tombol ini untuk memutar sambutan.</span><button type="button" data-welcome-btn="true">Putar</button></div>}
     <section className="metrics">
       <article><small>💧 Kelembapan</small><strong>{s.humidity ?? '--'}%</strong><small>Sensor DHT22</small></article>
       <article><small>🌡️ Suhu</small><strong>{s.temperature ?? '--'}°C</strong><small>Suhu dalam box</small></article>
