@@ -50,8 +50,43 @@ create table if not exists public.device_commands (
 create index if not exists device_commands_pending on public.device_commands(rack_id, acknowledged, created_at desc);
 
 -- Browser clients must never access these tables directly in this starter.
--- All database operations go through Next.js server routes using service_role.
+-- All database operations go through Next.js server routes using service_role / secret key.
 alter table public.rack_status enable row level security;
 alter table public.humidity_history enable row level security;
 alter table public.access_tokens enable row level security;
 alter table public.device_commands enable row level security;
+
+-- Explicitly grant server-side access to service_role (needed on newer Supabase
+-- projects where automatic Data API default grants are disabled).
+grant usage on schema public to service_role;
+grant select, insert, update, delete on table
+  public.rack_status,
+  public.humidity_history,
+  public.access_tokens,
+  public.device_commands
+to service_role;
+grant usage, select on all sequences in schema public to service_role;
+
+-- Enable Supabase Realtime idempotently for telemetry tables only.
+-- Do NOT publish access_tokens or device_commands to public realtime clients.
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'rack_status'
+  ) then
+    execute 'alter publication supabase_realtime add table public.rack_status';
+  end if;
+
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'humidity_history'
+  ) then
+    execute 'alter publication supabase_realtime add table public.humidity_history';
+  end if;
+end
+$$;

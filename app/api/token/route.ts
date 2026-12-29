@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { randomBytes, timingSafeEqual } from 'crypto';
+import { randomBytes } from 'crypto';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { jsonError, validRack } from '@/lib/http';
 

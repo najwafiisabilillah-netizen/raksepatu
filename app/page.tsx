@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const RACKS = ['RAK-01','RAK-02','RAK-03'];
 export default function Home() {
@@ -8,22 +8,25 @@ export default function Home() {
   const [token,setToken] = useState('');
   const [message,setMessage] = useState('Menghubungkan ke Smart Shoe Care...');
   const [busy,setBusy] = useState(false);
+  const refreshingRef = useRef(false);
 
   async function refresh() {
+    if (refreshingRef.current) return;
+    refreshingRef.current = true;
     try {
       const r = await fetch(`/api/dashboard/${rack}`, { cache: 'no-store' });
       const j = await r.json(); if (!r.ok || !j.success) throw new Error(j.message || 'Gagal mengambil data');
       setData(j); setMessage(j.status.online ? 'ESP32 terhubung' : 'ESP32 offline');
-    } catch(e:any) { setMessage(e.message); }
+    } catch(e:any) { setMessage(e.message); } finally { refreshingRef.current = false; }
   }
-  useEffect(() => { refresh(); const t=setInterval(refresh,5000); return ()=>clearInterval(t); }, [rack]);
+  useEffect(() => { refresh(); const t=setInterval(refresh,2000); return ()=>clearInterval(t); }, [rack]);
 
   async function command(type:string, extra:any={}) {
     setBusy(true);
     try {
       const r=await fetch('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rackId:rack,type,...extra})});
       const j=await r.json(); if(!r.ok) throw new Error(j.message || 'Perintah gagal');
-      setMessage(j.message); setToken(''); setTimeout(refresh,1500);
+      setMessage(j.message); setToken(''); setTimeout(refresh,800); setTimeout(refresh,2500);
     } catch(e:any) { setMessage(e.message); } finally { setBusy(false); }
   }
   async function newToken() {

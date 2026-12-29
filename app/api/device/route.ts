@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { deviceAuthorized, jsonError, validRack } from '@/lib/http';
 
 export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 // ESP32: POST status/ack. GET ?action=state&rackId=RAK-01&token=DEVICE_TOKEN
 export async function GET(request: Request) {
