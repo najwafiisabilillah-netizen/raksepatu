@@ -60,8 +60,23 @@ export async function POST(request: Request) {
     updated_at: new Date().toISOString()
   };
 
+  const { data: prevStatus } = await supabaseAdmin
+    .from('rack_status')
+    .select('locked')
+    .eq('rack_id', rackId)
+    .maybeSingle();
+
   const { error } = await supabaseAdmin.from('rack_status').upsert(row, { onConflict: 'rack_id' });
   if (error) return jsonError(error.message, 500);
+
+  if (prevStatus?.locked === true && row.locked === false) {
+    await supabaseAdmin
+      .from('access_tokens')
+      .update({ used: true })
+      .eq('rack_id', rackId)
+      .eq('purpose', 'ACTIVE')
+      .eq('used', false);
+  }
 
   // Keep chart history to a one-minute cadence.
   const { data: latest } = await supabaseAdmin.from('humidity_history').select('recorded_at').eq('rack_id', rackId).order('recorded_at', { ascending: false }).limit(1).maybeSingle();
